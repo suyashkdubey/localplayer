@@ -83,7 +83,7 @@ def download_video(
 
         try:
             logger.info("Downloader | Starting download | video_id=%s | title=%s", video_id, record.title)
-            ydl.download([url])
+            ydl.process_ie_result(info, download=True)
 
             video_dir = get_downloads_path() / video_id
             video_path, thumb_path, sub_path = _find_downloaded_files(video_dir)

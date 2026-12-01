@@ -40,11 +40,12 @@ def get_db_path() -> Path:
 
     return db_path
 
-def ensure_user_config() -> Path:
+def ensure_user_config(return_a_value: bool = True) -> Path:
     app_dir = get_app_dir()
     settings_file = app_dir / "settings.toml"
     if not settings_file.exists():
         default_settings = Path(__file__).resolve().parent.parent / "default_settings.toml"
         shutil.copyfile(default_settings, settings_file)
 
-    return settings_file
+    if return_a_value:
+        return settings_file

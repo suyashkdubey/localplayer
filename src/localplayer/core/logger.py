@@ -1,11 +1,12 @@
 import logging
 from logging.handlers import RotatingFileHandler
+from rich.logging import RichHandler
 
 from localplayer.core.paths import get_logs_dir
 
 def console_logger(verbose: bool = False) -> logging.StreamHandler:
     """Returns the streamhandler for logger"""
-    console_logger = logging.StreamHandler()
+    console_logger = RichHandler(show_path=False)
     console_logger.setLevel(logging.DEBUG if verbose else logging.INFO)
     formatter = logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
     console_logger.setFormatter(formatter)

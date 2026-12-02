@@ -1,5 +1,14 @@
+# ----- Imports ----- #
+import os
+import sys
+import shutil
+import logging
+import subprocess
+import webbrowser
 import typer
+from pathlib import Path
 from rich.console import Console
+from rich.table import Table
 from rich.progress import (
     BarColumn,
     Progress,
@@ -10,10 +19,14 @@ from rich.progress import (
 )
 
 from localplayer.core.database import DatabaseManager
-from localplayer.core.paths import ensure_user_config
+from localplayer.core.paths import ensure_user_config, get_logs_dir
 from localplayer.core.downloader import download_video
 from localplayer.core.logger import setup_logger
+from localplayer.core.models import VideoRecord, VideoStatus
+from localplayer.core.exceptions import VideoNotFoundError
+from localplayer.core.resolver import resolve_video
 
+# ----- Main Code ----- #
 app = typer.Typer(
     name="localplayer",
     help="Offline-first media vault with instant transcript search",
@@ -21,19 +34,147 @@ app = typer.Typer(
 )
 
 console = Console()
+logger = logging.getLogger(__name__)
 
+# ----- Helper functions ----- #
 def _get_db() -> DatabaseManager:
+    logger.debug("Preparing the local vault database")
     ensure_user_config(return_a_value=False)
     return DatabaseManager()
 
-@app.command()
-def add(
+def _find_video(query: str, db: DatabaseManager) -> VideoRecord:
+    try:
+        result = resolve_video(query, db)
+    except VideoNotFoundError as exc:
+        logger.warning("Video lookup failed")
+        console.print(f"[red on yellow]✗ {exc}[/red on yellow]")
+        raise typer.Exit(code=1)
+
+    if isinstance(result, tuple):
+        matches, msg = result
+        console.print(f"[yellow]{msg}[/yellow]")
+        for index, item in enumerate(matches):
+            console.print(f"  {index+1}. {item.title} [dim]{item.video_id}[/dim]")
+        raise typer.Exit(code=1)
+    else:
+        return result
+
+def _find_executable(app_name: str) -> str | None:
+    found_in_path = shutil.which(app_name)
+    if found_in_path:
+        return found_in_path
+
+    if sys.platform == "win32":
+        exe_name = app_name if app_name.lower().endswith(".exe") else f"{app_name}.exe"
+
+        common_dirs = [
+            Path(os.environ.get("ProgramFiles", "C:\\Program Files")),
+            Path(os.environ.get("ProgramFiles(x86)", "C:\\Program Files (x86)")),
+            Path(os.environ.get("LOCALAPPDATA", "")) / "Programs",
+        ]
+
+        for base_dir in common_dirs:
+            if not base_dir.exists():
+                continue
+            for match in base_dir.rglob(exe_name):
+                if match.is_file():
+                    return str(match)
+
+    return None
+
+def _build_player_args(
+    exe_path: str,
+    file_path: str,
+    start_sec: int,
+    subtitle_path: str | None = None,
+) -> list[str]:
+    """Builds player-specific CLI flags for timestamps and external subtitles."""
+    exe_lower = Path(exe_path).name.lower()
+    args = [exe_path]
+    has_sub = bool(subtitle_path and Path(subtitle_path).exists())
+
+    if "vlc" in exe_lower:
+        if start_sec > 0:
+            args.append(f"--start-time={start_sec}")
+        if has_sub:
+            args.append(f"--sub-file={subtitle_path}")
+        args.append(file_path)
+        return args
+
+    if "mpv" in exe_lower:
+        if start_sec > 0:
+            args.append(f"--start={start_sec}")
+        if has_sub:
+            args.append(f"--sub-files={subtitle_path}")
+        args.append(file_path)
+        return args
+
+    if "mpc-hc" in exe_lower or "mpc-be" in exe_lower:
+        args.append(file_path)
+        if start_sec > 0:
+            args.extend(["/start", str(start_sec * 1000)])
+        if has_sub:
+            args.extend(["/sub", str(subtitle_path)])
+        return args
+
+    # Fallback for unknown players
+    args.append(file_path)
+    return args
+
+
+def _launch_player(
+    file_path: str,
+    start_sec: int = 0,
+    player_name: str | None = None,
+    subtitle_path: str | None = None,
+) -> None:
+    """Finds the requested player or falls back to the OS default / web browser."""
+    if not player_name:
+        for candidate in ("mpv", "vlc"):
+            if _find_executable(candidate):
+                player_name = candidate
+                break
+
+    exe_path = _find_executable(player_name) if player_name else None
+
+    if exe_path:
+        logger.info("Launching video with player=%s at second=%d", player_name, start_sec)
+        console.print(f"[green]Launching {player_name}...[/green]")
+        cmd = _build_player_args(exe_path, file_path, start_sec, subtitle_path)
+        subprocess.Popen(cmd)
+        return
+
+    if player_name:
+        logger.warning("Requested player was not found; using the operating-system default")
+        console.print(f"[yellow]'{player_name}' not found locally. Falling back...[/yellow]")
+
+    if sys.platform == "win32":
+        logger.info("Opening video with the operating-system default player")
+        os.startfile(file_path)
+    elif sys.platform == "linux":
+        logger.info("Opening video with the operating-system default player")
+        subprocess.Popen(["xdg-open", file_path])
+    else:
+        logger.info("Opening video with the operating-system default player")
+        webbrowser.open(Path(file_path).resolve().as_uri())
+
+# ----- Typer commands ----- #
+@app.callback()
+def main_callback(
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Show detailed logs"),
+) -> None:
+    setup_logger(console_logger_verbose=verbose, file_logger_verbose=True)
+    logger.info("LocalPlayer CLI started")
+
+@app.command(name="add")
+def add_video(
     url: str = typer.Argument(..., help="Youtube video URL to download and index"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show detailed logs"),
 ) -> None:
     """Download a video, extract transcripts, and save it to your local vault."""
-    logger = setup_logger(console_logger_verbose=verbose, file_logger_verbose=True)
-    logger.debug("CLI(app) | Starting download for video | URL=%s", url)
+    if verbose:
+        setup_logger(console_logger_verbose=True, file_logger_verbose=True)
+    logger.info("Starting video download")
 
     def _on_progress(stage: str, pct: float | None) -> None:
         if pct is None:
@@ -43,7 +184,112 @@ def add(
 
     with Progress(SpinnerColumn(), TextColumn("[progress.description]{task.description}"), BarColumn(), TaskProgressColumn(), TimeRemainingColumn(), transient=True) as progress:
         task_id = progress.add_task("Fetching metadata...", total=None)
-        record = download_video(url, _get_db(), on_progress=_on_progress)
+        try:
+            record = download_video(url, _get_db(), on_progress=_on_progress)
+        except Exception as exc:
+            logger.exception("Video download failed")
+            console.print(f"[red]✗ Download Failed: {exc}[/red]")
+            raise typer.Exit(code=1)
 
     console.print(f"[green]✓ Saved Successfully:[/green] {record.title} ({record.video_id})")
-    logger.debug("CLI(app) | Successfully downloaded video | VIDEO_TITLE=%s | VIDEO_ID=%s", record.title, record.video_id)
+    logger.info("Video saved successfully | video_id=%s", record.video_id)
+
+@app.command(name="list")
+def list_videos(
+    status: VideoStatus | None = typer.Option(None, "--status", "-s", help="List down all the videos available in the vault")
+) -> None:
+    """List down all the downloaded videos available in your vault."""
+    logger.info("Listing videos | status=%s", status.value if status else "all")
+    videos = _get_db().list_videos(status)
+    logger.info("Listed %d videos", len(videos))
+
+    if not videos:
+        console.print("[yellow]No video in your vault yet. Try adding a video using the `add` command. To know more run `localplayer --help'[/yellow]")
+        return
+
+    table = Table(title="Localplayer Vault")
+    table.add_column("ID")
+    table.add_column("Title")
+    table.add_column("Duration")
+    table.add_column("Status")
+    table.add_column("Size")
+
+    for video in videos:
+        format_duration = f"{video.duration_sec // 60}: {video.duration_sec % 60:02d}"
+        format_size = f"{video.file_size_bytes / (1024 * 1024):.1f} MB"
+        table.add_row(video.video_id, video.title, format_duration, video.status, format_size)
+
+    console.print(table)
+
+@app.command(name="search")
+def search_videos(
+    query: str = typer.Argument(..., help="Phrase to search inside the transcripts")
+) -> None:
+    """Search for downloadd videos either by title or any word related to video."""
+    logger.info("Searching transcript index")
+    matches = _get_db().search_transcripts(query)
+    logger.info("Transcript search returned %d matches", len(matches))
+
+    if not matches:
+        console.print(f"[yellow]No transcript matches found for '{query}'.[/yellow]")
+        return
+
+    table = Table(title="Search Result", expand=True)
+    table.add_column("Index")
+    table.add_column("Title")
+    table.add_column("Duration")
+    table.add_column("Cue Text")
+
+    for index, match in enumerate(matches):
+        minutes, seconds = divmod(match.start_sec, 60)
+        formatted_time = f"{minutes}:{seconds:02d}"
+        table.add_row(str(index), match.video_title, formatted_time, match.cue_text)
+
+    console.print(table)
+
+@app.command(name="info")
+def info(
+    title_or_id: str = typer.Argument(..., help="Video title or ID")
+) -> None:
+    """Get information for specific downloaded video (like: title, channel, duration etc)"""
+    video = _find_video(title_or_id, _get_db())
+    logger.info("Showing video information | video_id=%s", video.video_id)
+    minutes, seconds = divmod(video.duration_sec, 60)
+    formatted_time = f"{minutes}:{seconds:02d}"
+    formatted_size = f"{video.file_size_bytes / (1024 * 1024):.1f} MB"
+
+    console.print(f'''
+        Title: {video.title}
+        Channel: {video.channel}
+        Video_ID: {video.video_id}
+        Status: {video.status.value}
+        Duration: {formatted_time}
+        Size: {formatted_size}
+        File Path: {video.file_path}
+        Subtitle Path: {video.subtitle_path}
+    ''')
+
+@app.command(name="play")
+def play_video(
+    title_or_id: str = typer.Argument(..., help="Name or ID of video to play"),
+    at: int = typer.Option(0, "--at", "-t", help="Time in seconds to start video from"),
+    player_name: str | None = typer.Option(None, "--player", "-p", help="Name of the media player to open video with")
+) -> None:
+    """Play the downloaded video with optional transcripts."""
+    logger.info("Preparing playback | start_second=%d", at)
+    db = _get_db()
+    video = _find_video(title_or_id, db)
+
+    if not video.file_path or not Path(video.file_path).exists():
+        logger.error("Video file is missing | video_id=%s", video.video_id)
+        console.print(f"[red on yellow]✗ Video not found! For more details: {get_logs_dir() / 'log.log'}[/red on yellow]")
+        raise typer.Exit(code=1)
+
+    db.update_playback(video.video_id, position_sec=at)
+    logger.debug("Playback position stored | video_id=%s", video.video_id)
+    _launch_player(
+        file_path=video.file_path,
+        start_sec=at,
+        player_name=player_name,
+        subtitle_path=video.subtitle_path,
+    )

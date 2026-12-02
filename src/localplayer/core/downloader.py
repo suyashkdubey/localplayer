@@ -43,12 +43,21 @@ def download_video(
     """Downloads a video, its thumbnail, and English subtitles, then indexes them in SQLite."""
 
     def _progress_hook(d: dict) -> None:
-        if d.get("status") == "downloading" and on_progress is not None:
-            downloaded = d.get("downloaded_bytes") or 0
-            total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
-            if total > 0:
-                percent = min(100.0, (downloaded / total) * 100.0)
-                on_progress(percent)
+        if d.get("status") != "downloading" or on_progress is None:
+            return
+        
+        downloaded = d.get("downloaded_bytes") or 0
+        total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+        if total > 0:
+            percent = min(100.0, (downloaded / total) * 100.0)
+            on_progress("Downloading streams...", percent)
+        else:
+            # Fallback when youtube sends fragmented chunks without total_bytes
+            frag_idx = d.get("fragment_index") or 0
+            frag_count = d.get("fragment_count") or 0
+            if frag_count > 0:
+                percent = min(100.0, (frag_idx / frag_count) * 100)
+                on_progress("Downloading streams...", percent)
 
     ydl_opts: dict = {
         "outtmpl": str(get_downloads_path() / "%(id)s" / "%(id)s.%(ext)s"),
@@ -66,6 +75,8 @@ def download_video(
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         logger.info("Downloader | Fetching metadata | url=%s", url)
+        if on_progress:
+            on_progress("Fetching Metadata...", None)
         info = ydl.extract_info(url, download=False)
         if not info:
             raise RuntimeError(f"Could not extract video metadata for URL: {url}")
@@ -83,6 +94,8 @@ def download_video(
 
         try:
             logger.info("Downloader | Starting download | video_id=%s | title=%s", video_id, record.title)
+            if on_progress:
+                on_progress("Downloading Streams...", 0.0)
             ydl.process_ie_result(info, download=True)
 
             video_dir = get_downloads_path() / video_id
@@ -94,6 +107,8 @@ def download_video(
             file_size = Path(video_path).stat().st_size
 
             if sub_path:
+                if on_progress:
+                    on_progress("Indexing subtitles...", None)
                 cues = parse_vtt_file(Path(sub_path))
                 db.index_transcript(video_id, cues)
             else:

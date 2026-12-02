@@ -65,8 +65,8 @@ class DatabaseManager:
                 conn.commit()
             logger.info("Sqlite3 | Database created successfully | path=%s", self.db_path)
 
-        except Exception as exc:
-            logger.error("Sqlite3 | An error occured while initializing database | ERROR=%s", exc)
+        except Exception:
+            logger.exception("Failed to initialize the SQLite database | path=%s", self.db_path)
             raise
 
     def _row_to_video(self, row: sqlite3.Row) -> VideoRecord:
@@ -104,13 +104,13 @@ class DatabaseManager:
 
                 conn.commit()
 
-        except sqlite3.OperationalError as exc:
-            logger.error("Sqlite3 | An error occured while upserting the video | ERROR=%s", exc)
+        except sqlite3.OperationalError:
+            logger.exception("Failed to upsert video | video_id=%s", video.video_id)
             raise
 
         except Exception as e:
-            logger.error("Sqlite3 | An error occured while upserting the video | ERROR=%s", e)
-            raise RuntimeError(f"An error occured while upserting the video in the database | ERROR={e}")
+            logger.exception("Failed to upsert video | video_id=%s", video.video_id)
+            raise RuntimeError(f"An error occured while upserting the video in the database | ERROR={e}") from e
 
     def update_video(self, video_id:str, status: VideoStatus, file_path: str | None = None, thumbnail_path: str | None = None, subtitle_path: str | None = None, file_size_bytes: int = 0) -> None:
         try:
@@ -122,13 +122,13 @@ class DatabaseManager:
 
                 conn.commit()
 
-        except sqlite3.OperationalError as exc:
-            logger.error("Sqlite3 | An error occured while updating the video | ERROR=%s", exc)
+        except sqlite3.OperationalError:
+            logger.exception("Failed to update video | video_id=%s", video_id)
             raise
 
         except Exception as e:
-            logger.error("Sqlite3 | An error occured while updating the video | ERROR=%s", e)
-            raise RuntimeError(f"An error occured while updating the video in the database | ERROR={e}")
+            logger.exception("Failed to update video | video_id=%s", video_id)
+            raise RuntimeError(f"An error occured while updating the video in the database | ERROR={e}") from e
 
     def get_video(self, video_id: str) -> VideoRecord | None:
         try:
@@ -142,13 +142,13 @@ class DatabaseManager:
 
             return self._row_to_video(row) if row is not None else None
 
-        except sqlite3.OperationalError as exc:
-            logger.error("Sqlite3 | An error occured while fetching the video | ERROR=%s", exc)
+        except sqlite3.OperationalError:
+            logger.exception("Failed to fetch video | video_id=%s", video_id)
             raise
 
         except Exception as e:
-            logger.error("Sqlite3 | An error occured while fetching the video | ERROR=%s", e)
-            raise RuntimeError(f"An error occured while fetching the video in the database | ERROR={e}")
+            logger.exception("Failed to fetch video | video_id=%s", video_id)
+            raise RuntimeError(f"An error occured while fetching the video in the database | ERROR={e}") from e
 
     def list_videos(self, status: VideoStatus | None = None) -> list[VideoRecord]:
         try:
@@ -173,12 +173,15 @@ class DatabaseManager:
 
                 return [self._row_to_video(row) for row in rows]
 
-        except sqlite3.OperationalError as exc:
-            logger.error("Sqlite3 | An error occured while fetching the videos | FILTER=%s | ERROR=%s", status if not None else None, exc)
+        except sqlite3.OperationalError:
+            logger.exception("Failed to fetch videos | status=%s", status.value if status else "all")
+            raise
 
         except Exception as e:
-            logger.error("Sqlite3 | An error occured while fetching the videos | FILTER=%s | ERROR=%s", status if not None else None, e)
-            raise RuntimeError(f"An error occured while fetching the videos | FILTER={status if not None else None} | ERROR={e}")
+            logger.exception("Failed to fetch videos | status=%s", status.value if status else "all")
+            raise RuntimeError(
+                f"An error occured while fetching the videos | FILTER={status if status is not None else None} | ERROR={e}"
+            ) from e
 
     def update_playback(self, video_id: str, position_sec: int, is_completed: bool = False) -> None:
         try:
@@ -190,12 +193,13 @@ class DatabaseManager:
 
                 conn.commit()
 
-        except sqlite3.OperationalError as exc:
-            logger.error("Sqlite3 | An error occured while updating a playback state | ERROR=%s", exc)
+        except sqlite3.OperationalError:
+            logger.exception("Failed to update playback state | video_id=%s", video_id)
+            raise
 
         except Exception as e:
-            logger.error("Sqlite3 | An error occured while updating a playback state | ERROR=%s", e)
-            raise RuntimeError(f"An error occured while updating a playback state | ERROR={e}")
+            logger.exception("Failed to update playback state | video_id=%s", video_id)
+            raise RuntimeError(f"An error occured while updating a playback state | ERROR={e}") from e
 
     def index_transcript(self, video_id: str, cues: list[tuple[int, str]]) -> None:
         try:
@@ -210,12 +214,13 @@ class DatabaseManager:
 
                 conn.commit()
         
-        except sqlite3.OperationalError as exc:
-            logger.error("Sqlite3 | An error occured while searching the database | ERROR=%s", exc)
+        except sqlite3.OperationalError:
+            logger.exception("Failed to index transcript | video_id=%s", video_id)
+            raise
 
         except Exception as e:
-            logger.error("Sqlite3 | An error occured while searching the database | ERROR=%s", e)
-            raise RuntimeError(f"Sqlite3 | An error occured while updating a playback state | ERROR={e}")
+            logger.exception("Failed to index transcript | video_id=%s", video_id)
+            raise RuntimeError(f"Sqlite3 | An error occured while indexing a transcript | ERROR={e}") from e
 
     def search_transcripts(self, query: str) -> list[TranscriptMatch]:
         if not query.strip():
@@ -224,7 +229,7 @@ class DatabaseManager:
 
         try:
             with self._get_connection() as conn:
-                logger.info("localplayer | Searching for the provided query | QUERY=%s", query)
+                logger.info("Searching the transcript index")
                 cursor = conn.execute("""
                     SELECT t.video_id, v.title, t.start_sec, t.cue_text
                     FROM transcript_fts t
@@ -239,10 +244,10 @@ class DatabaseManager:
 
                 return result
         
-        except sqlite3.OperationalError as exc:
-            logger.warning("localplayer | Pass a valid query to search for video | ERROR=%s", exc)
-            return []
+        except sqlite3.OperationalError:
+            logger.exception("Transcript search failed")
+            raise
 
         except Exception as e:
-            logger.error("localplayer | An error occured while searching for the query | ERROR=%s", e)
-            raise RuntimeError(f"localplayer | An error occured while searching for the query | ERROR={e}")
+            logger.exception("Transcript search failed")
+            raise RuntimeError(f"localplayer | An error occured while searching for the query | ERROR={e}") from e

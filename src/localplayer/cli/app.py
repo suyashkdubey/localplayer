@@ -1,6 +1,8 @@
 # ----- Imports ----- #
 import os
 import sys
+import math
+import time
 import shutil
 import logging
 import subprocess
@@ -8,12 +10,14 @@ import webbrowser
 import typer
 from pathlib import Path
 from rich.console import Console
+from rich.text import Text
 from rich.table import Table
 from rich.progress import (
     BarColumn,
     Progress,
     SpinnerColumn,
-    TextColumn,
+    ProgressColumn,
+    Task,
     TaskProgressColumn,
     TimeRemainingColumn
 )
@@ -35,6 +39,32 @@ app = typer.Typer(
 
 console = Console()
 logger = logging.getLogger(__name__)
+
+# ----- Visual Improvements ----- #
+class SilverWaveColumn(ProgressColumn):
+    """Renders task.description with a smooth animated silver shimmer"""
+    def __init__(self, speed: float = 4.5, wavelength: float = 10.0) -> None:
+        super().__init__()
+        self.speed = speed
+        self.wavelength = wavelength
+
+    def render(self, task: Task) -> Text:
+        phase = time.monotonic() * self.speed
+        styled_text = Text()
+
+        for i, char in enumerate(task.description):
+            wave = (math.sin((i / self.wavelength) - phase) + 1.0) / 2.0
+            sheen = wave ** 2.5
+
+            # Interpolate between dark slate silver (100, 105, 115) and bright silver-white (248, 250, 255)
+            r = int(100 + (248 - 100) * sheen)
+            g = int(105 + (250 - 105) * sheen)
+            b = int(115 + (255 - 115) * sheen)
+
+            weight = "bold " if sheen > 0.75 else ""
+            styled_text.append(char, style=f"{weight}rgb({r},{g},{b})")
+
+        return styled_text
 
 # ----- Helper functions ----- #
 def _get_db() -> DatabaseManager:
@@ -182,7 +212,15 @@ def add_video(
         else:
             progress.update(task_id, description=stage, total=100.0, completed=pct)
 
-    with Progress(SpinnerColumn(), TextColumn("[progress.description]{task.description}"), BarColumn(), TaskProgressColumn(), TimeRemainingColumn(), transient=True) as progress:
+    with Progress(
+        SpinnerColumn(style="rgb(200,205,215)"),
+        SilverWaveColumn(),
+        BarColumn(complete_style="rgb(210,215,225)", finished_style="green"),
+        TaskProgressColumn(),
+        TimeRemainingColumn(),
+        refresh_per_second=25,
+        transient=True,
+    ) as progress:
         task_id = progress.add_task("Fetching metadata...", total=None)
         try:
             record = download_video(url, _get_db(), on_progress=_on_progress)

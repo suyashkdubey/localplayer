@@ -68,13 +68,15 @@ def download_video(
         "writeautomaticsub": True,
         "subtitleslangs": ["en"],
         "subtitlesformat": "vtt",
+        "ignoreerrors": "only_download",
+        "sleep_interval_subtitles": 2,
         "quiet": True,
         "no_warnings": True,
         "progress_hooks": [_progress_hook],
     }
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        logger.info("Downloader | Fetching metadata | url=%s", url)
+        logger.info("Fetching video metadata")
         if on_progress:
             on_progress("Fetching Metadata...", None)
         info = ydl.extract_info(url, download=False)
@@ -90,10 +92,11 @@ def download_video(
             source_url=url,
             status=VideoStatus.DOWNLOADING,
         )
+        logger.info("Video metadata retrieved | video_id=%s | title=%s", video_id, record.title)
         db.upsert_video(record)
 
         try:
-            logger.info("Downloader | Starting download | video_id=%s | title=%s", video_id, record.title)
+            logger.info("Starting media download | video_id=%s", video_id)
             if on_progress:
                 on_progress("Downloading Streams...", 0.0)
             ydl.process_ie_result(info, download=True)

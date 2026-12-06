@@ -1,35 +1,89 @@
+<div align="center">
+
 # LocalPlayer
 
-LocalPlayer is an offline-first media vault for downloading videos, keeping them
-organized on your computer, and searching their subtitles without an internet
-connection. It provides a command-line interface for managing your library and
-opening videos in a desktop media player.
+### Your offline-first media vault.
 
- **Status:** LocalPlayer is under active development. Commands, options, and
- stored data may change between releases.
+Download media, preserve the experience, resume playback, and search every spoken word — all from your terminal.
 
->[!IMPORTANT]
-> Please read the [Current Limitations](#current-limitations) first in order to know about the limitations of this application.
+[![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Status](https://img.shields.io/badge/Status-Active%20Development-orange)](https://github.com/suyashkdubey/localplayer)
 
-## Features
+[**Download**](#installation) · [**Quick Start**](#quick-start) · [**Commands**](#command-reference) · [**Documentation**](README.md) · [**Troubleshooting**](src/localplayer/troubleshooting_cli.md)
 
-- Download and organize videos with [`yt-dlp`](https://github.com/yt-dlp/yt-dlp).
-- Store video details and playback position in a local SQLite database.
-- Save available English subtitles and index their text for offline search.
-- Browse and inspect your local video library from the terminal.
-- Launch videos in `mpv`, `VLC`, or your operating system's default player.
-- Keep rotating application logs for troubleshooting.
+</div>
 
-## Requirements
+---
 
-- Python 3.10 or newer.
-- An internet connection for downloading videos.
-- A desktop media player is optional. LocalPlayer looks for `mpv` and `vlc`
-  first, then falls back to the operating system's default player.
+## Why LocalPlayer?
 
-## Install
+Streaming platforms make content easy to find, but not easy to keep. Videos disappear, connections fail, and finding one sentence across a long library means rewatching or scrubbing through timelines.
 
-Clone the repository and install it with pip:
+**LocalPlayer turns supported video sources into a searchable, persistent local library.**
+
+- **Own the experience:** store video files on your own computer.
+- **Watch offline:** open downloads without an internet connection.
+- **Search instantly:** find a phrase and jump to the exact timestamp.
+- **Resume naturally:** remember your playback position.
+- **Stay in control:** data, downloads, settings, and logs live in one local vault.
+
+> LocalPlayer is currently under active development. Commands and stored data may change between releases.
+
+## The Vault, at a Glance
+
+| Feature | What you get |
+|---|---|
+| **One command downloads** | Metadata, video, thumbnail, and available English subtitles through `yt-dlp` |
+| **Local catalog** | Searchable SQLite records for title, channel, duration, status, size, and paths |
+| **Transcript search** | Fast full-text search across downloaded subtitle cues |
+| **Timestamp navigation** | Search results include a ready-to-use playback timestamp |
+| **Playback tracking** | Resume from a requested position and store playback state |
+| **Flexible players** | Prefer `mpv` or `VLC`; otherwise use the operating-system default |
+| **Safe removal** | Move an entire video download folder to the system trash before catalog cleanup |
+| **Built-in diagnostics** | Rotating logs plus a terminal troubleshooting guide |
+
+## How It Works
+
+```text
+  Video URL
+      │
+      ▼
+  yt-dlp metadata + media download
+      │
+      ├── video file ────────────────┐
+      ├── thumbnail ─────────────────┤
+      └── English subtitles ─────────┤
+                                     ▼
+                         ~/.localplayer/
+                         ├── downloads/<video-id>/
+                         ├── database/vault.db
+                         ├── logs/log.log
+                         └── settings.toml
+                                     │
+                                     ▼
+                      SQLite + FTS5 transcript index
+                                     │
+                    ┌────────────────┼────────────────┐
+                    ▼                ▼                ▼
+                  List             Search            Play
+```
+
+Every catalog entry begins with a download status and is updated as work progresses:
+
+```text
+queued → downloading → ready
+                  └────→ failed
+```
+
+## Installation
+
+### Requirements
+
+- Python **3.10 or newer**
+- Internet access for downloads
+- `mpv`, `VLC`, or another OS-supported media player *(optional)*
+
+### Install from GitHub
 
 ```bash
 git clone https://github.com/suyashkdubey/localplayer.git
@@ -37,91 +91,236 @@ cd localplayer
 python -m pip install .
 ```
 
-The `localplayer` command will then be available in the active Python
-environment. To install from a source checkout for development, create and
-activate a virtual environment before running the install command.
+After installation, the `localplayer` command is available in your active Python environment.
 
-## Quick start
-
-```bash
-# See all commands and options
-localplayer --help
-
-# Add a YouTube video to your vault
-localplayer add "https://www.youtube.com/watch?v=VIDEO_ID"
-
-# List saved videos
-localplayer list
-
-# Search indexed subtitle text
-localplayer search "binary search"
-
-# Show details for a video (use its ID or a title)
-localplayer info VIDEO_ID
-
-# Play a video, starting at 90 seconds
-localplayer play VIDEO_ID --at 90
-```
-
-### Commands
-
-| Command | Description |
-| --- | --- |
-| `localplayer add URL` | Download a video, save available English subtitles, and index them. |
-| `localplayer list` | List videos in the vault. |
-| `localplayer list --status ready` | Filter videos by `queued`, `downloading`, `ready`, or `failed` status. |
-| `localplayer search QUERY` | Search subtitle text indexed from downloaded videos. |
-| `localplayer info VIDEO_ID` | Show details for a video. A title can be used instead of an ID. |
-| `localplayer play VIDEO_ID` | Open a saved video. |
-
-Use `localplayer COMMAND --help` for command-specific options. The `add`
-command accepts `--verbose` (or `-v`) to show detailed logs in the terminal.
-You can also pass `--verbose` before any command.
-
-For playback, `--at SECONDS` (or `-t`) selects a starting position, and
-`--player NAME` (or `-p`) selects a player executable:
-
-```bash
-localplayer play VIDEO_ID --at 120 --player mpv
-```
-
-## Local data and logs
-
-LocalPlayer keeps its data under `~/.localplayer/`:
-
-```text
-~/.localplayer/
-├── database/vault.db
-├── downloads/
-├── logs/log.log
-└── settings.toml
-```
-
-The settings file is created from the bundled defaults when the application
-first initializes. Logs rotate at 2 MB, keeping the current log and up to three
-backups. Warnings and errors are shown in the terminal by default; `--verbose`
-enables detailed terminal logging. File logs include application diagnostics
-from the CLI, downloader, subtitle parser, and database.
-
-## Current limitations
-
-- **One of major limitations is sometimes a youtube video cannot be downloaded due to rate limits or restrictions from youtube servers. (Note that this is an youtube's server side issue not localplayer issue)**
-- Only videos saved in the local vault can be listed, searched, inspected, or
-  played by LocalPlayer.
-- Transcript search depends on subtitles being available for the video.
-- Downloads request English subtitles; a video may not have any.
-- GUI, cloud synchronization, and network sharing are not currently available.
-
-## Development
-
-Install the project in editable mode to work on the source:
+### Development installation
 
 ```bash
 python -m pip install -e .
-```
-
-Run the CLI directly from the checkout with:
-
-```bash
 python -m localplayer --help
 ```
+
+## Quick Start
+
+```bash
+# Discover commands
+localplayer --help
+
+# Download a video and index its available English subtitles
+localplayer add "https://www.youtube.com/watch?v=VIDEO_ID"
+
+# Browse the local vault
+localplayer list
+
+# Find a phrase in every indexed transcript
+localplayer search "binary search"
+
+# Inspect an entry by ID or title
+localplayer info VIDEO_ID
+
+# Resume at 90 seconds
+localplayer play VIDEO_ID --at 90
+```
+
+## Command Reference
+
+| Command | Purpose |
+|---|---|
+| `localplayer add URL` | Download a video, save metadata and thumbnail data, retrieve available English subtitles, and update the local index. |
+| `localplayer list` | Display every saved video with its ID, title, duration, status, and size. |
+| `localplayer list --status ready` | Filter entries by `queued`, `downloading`, `ready`, or `failed`. |
+| `localplayer search QUERY` | Search transcript text and return matching cues, video titles, and timestamps. |
+| `localplayer info VIDEO_ID` | Show title, channel, status, duration, size, file path, and subtitle path. |
+| `localplayer play VIDEO_ID` | Open a downloaded video in `mpv`, `VLC`, or the system default. |
+| `localplayer play VIDEO_ID --at 120 --player mpv` | Start at a timestamp and choose a specific player. |
+| `localplayer delete VIDEO_ID` | Confirm and move the video's download directory to trash, then remove its vault records. |
+| `localplayer guide` | Open the interactive terminal troubleshooting guide. |
+
+Append `--help` to any command for options:
+
+```bash
+localplayer add --help
+localplayer play --help
+```
+
+Use `--verbose` (`-v`) for detailed terminal diagnostics:
+
+```bash
+localplayer --verbose add "https://www.youtube.com/watch?v=VIDEO_ID"
+```
+
+## Search Offline. Jump to the Exact Moment.
+
+LocalPlayer parses downloaded subtitle cues into SQLite's FTS5 full-text index. Search is performed against your local vault — it does not require a server or send library queries to the cloud.
+
+```text
+$ localplayer search "binary search"
+
+╭─ Search Result ─────────────────────────────────────────╮
+│ Index │ Title             │ Duration │ Cue Text          │
+│ 0     │ Algorithms 101    │ 4:32     │ ...binary search...│
+╰─────────────────────────────────────────────────────────╯
+```
+
+> Transcript quality and availability depend on the source providing subtitles. LocalPlayer downloads English subtitles when they are available.
+
+## Your Data Lives Locally
+
+LocalPlayer creates its own isolated vault in your home directory:
+
+```text
+~/.localplayer/
+├── database/
+│   └── vault.db
+├── downloads/
+│   └── <VIDEO_ID>/
+├── logs/
+│   ├── log.log
+│   └── log.log.1 ... log.log.3
+└── settings.toml
+```
+
+The settings file is generated from bundled defaults on first initialization. Application logs rotate at approximately 2 MB and retain up to three backups.
+
+### Local by design
+
+- No account required
+- No cloud synchronization
+- No network library sharing
+- Database and media remain on the local machine
+- The download directory is organized by video ID
+
+## Playback
+
+LocalPlayer resolves an entry by exact video ID or title, verifies that the local file exists, stores the requested starting position, and launches the best available player.
+
+### Player selection
+
+1. `--player NAME` uses that executable explicitly.
+2. Otherwise, LocalPlayer looks for `mpv`.
+3. It then looks for `VLC`.
+4. If neither is found, it falls back to the operating-system default application.
+
+Start at a position with:
+
+```bash
+localplayer play VIDEO_ID --at 90
+```
+
+Choose a player with:
+
+```bash
+localplayer play VIDEO_ID --player vlc
+```
+
+## Deletion and Privacy
+
+Delete a download by ID or title:
+
+```bash
+localplayer delete VIDEO_ID
+```
+
+LocalPlayer displays the media details and asks for confirmation. On success, it:
+
+1. Moves the entire per-video download directory to the system trash/recycle bin.
+2. Removes the video and transcript records from the SQLite database.
+3. Reports the deleted title and video ID.
+
+Do not delete `vault.db` to remove a single video — it contains the entire catalog and playback state.
+
+## Troubleshooting
+
+Start with the built-in guide:
+
+```bash
+localplayer guide
+```
+
+You can also open the complete [troubleshooting guide](src/localplayer/troubleshooting_cli.md), covering:
+
+- Download failures and provider restrictions
+- Missing or moved media files
+- Missing transcripts
+- Player selection problems
+- Deletion issues
+- Database and startup errors
+- Log collection and support requests
+
+Logs are stored at `~/.localplayer/logs/log.log`. Review them before sharing: they may contain URLs, video IDs, and local paths.
+
+## Current Limitations
+
+- YouTube or other providers may restrict or rate-limit downloads; provider-side restrictions are outside LocalPlayer's control.
+- Provider internet access is required for downloading; playback does not require a connection.
+- The local vault only includes videos added through LocalPlayer.
+- Search requires indexed subtitle text and currently requests English subtitles.
+- The desktop GUI, cloud synchronization, and LAN sharing are not included in the current release.
+- The project is in active development, so data formats and command behavior may change.
+
+## Project Roadmap
+
+The public [roadmap](roadmap.md) currently outlines:
+
+- Decoupled core architecture
+- Reliable media, thumbnail, and subtitle downloading
+- SQLite status and playback tracking
+- Instant SQLite FTS5 transcript search
+- Production-grade rotating logs
+- CLI and future GUI interfaces
+
+Future versions may add cloud storage integration and Wi-Fi peer sharing.
+
+## Built With
+
+- [Python 3](https://www.python.org/) — core application runtime
+- [Typer](https://typer.tiangolo.com/) — command-line interface
+- [Rich](https://rich.readlib.dev/) — terminal tables, progress, and output
+- [Textual](https://textual.textualize.io/) — terminal troubleshooting interface
+- [SQLite](https://sqlite.org/) — catalog, playback state, and FTS5 index
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) — provider downloads and metadata
+- [send2trash](https://github.com/hsoft/send2trash) — safe file deletion
+
+## Contributing
+
+Contributions are welcome. For bug fixes and features:
+
+```bash
+git clone https://github.com/suyashkdubey/localplayer.git
+cd localplayer
+python -m pip install -e .
+```
+
+Before submitting a change:
+
+1. Keep vault, downloader, database, and CLI responsibilities separated.
+2. Preserve existing command behavior unless the change intentionally updates it.
+3. Test downloads and database changes locally.
+4. Do not commit downloaded media, vault databases, logs, or credentials.
+
+## Support
+
+For bugs or setup help, email [suyashkdube@gmail.com](mailto:suyashkdube@gmail.com?subject=LocalPlayer%20support%20request).
+
+Please include:
+
+- Your operating system and installation method
+- The exact command and complete error output
+- Relevant lines from `~/.localplayer/logs/log.log`
+- Whether the issue is reproducible
+
+## Project Links
+
+- [GitHub repository](https://github.com/suyashkdubey/localplayer)
+- [Roadmap](roadmap.md)
+- [Troubleshooting guide](src/localplayer/troubleshooting_cli.md)
+
+---
+
+<div align="center">
+
+**LocalPlayer** — download it. Organize it. Search it. Watch it locally.
+
+<a href="#localplayer">Back to top ↑</a>
+
+</div>

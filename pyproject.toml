@@ -13,6 +13,7 @@ dependencies = [
     "typer>=0.29.3",
     "rich>=15.0.0",
     "textual>=8.2.8",
+    "send2trash>=2.2.0"
 ]
 
 [project.scripts]

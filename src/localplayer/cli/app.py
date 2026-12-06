@@ -10,6 +10,9 @@ import subprocess
 import webbrowser
 import send2trash
 from pathlib import Path
+from textual import on
+from textual.app import App, ComposeResult
+from textual.widgets import MarkdownViewer, Footer, Markdown
 from rich.console import Console
 from rich.text import Text
 from rich.table import Table
@@ -386,3 +389,41 @@ def delete_video(
                 raise
     else:
         console.print("Deletion Cancelled")
+
+@app.command(name="guide")
+def render_troubleshooting() -> None:
+    """Open the troubleshooting guide to resolve issues"""
+
+    def get_resource_path(relative_path: str) -> Path:
+        base_path = getattr(sys, "_MEIPASS", Path(__file__).parent.parent)
+        return Path(base_path) / relative_path
+
+    class TroubleshootingApp(App):
+        BINDINGS = [("q", "quit", "Quit"), ("t", "toggle_toc", "Toggle SideBar")]
+
+        def compose(self) -> ComposeResult:
+            md_file = get_resource_path("troubleshooting_cli.md")
+            if md_file.exists():
+                content = md_file.read_text(encoding="utf-8")
+                yield MarkdownViewer(content, show_table_of_contents=True, open_links=False)
+            else:
+                content = (
+                    "File not found, check if the file exists at `~/.localplayer/troubleshooting_cli.md`.\n\n"
+                    "If not found, [read the troubleshooting guide on GitHub]"
+                    "(https://github.com/suyashkdubey/localplayer/tree/main/src/localplayer/troubleshooting.md)."
+                )
+                yield Markdown(content, open_links=False)
+
+            yield Footer()
+
+        @on(Markdown.LinkClicked)
+        def handle_link_click(self, event: Markdown.LinkClicked) -> None:
+            if event.href.startswith(("http://", "https://")):
+                event.stop()
+                webbrowser.open(event.href)
+
+        def action_toggle_toc(self) -> None:
+            viewer = self.query_one(MarkdownViewer)
+            viewer.show_table_of_contents = not viewer.show_table_of_contents
+
+    TroubleshootingApp().run()

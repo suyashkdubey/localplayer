@@ -26,4 +26,4 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-localplayer = ["default_settings.toml"]
+localplayer = ["default_settings.toml", "troubleshooting_cli.md"]

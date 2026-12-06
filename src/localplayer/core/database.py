@@ -2,10 +2,12 @@ import sqlite3
 import logging
 from pathlib import Path
 from datetime import datetime, timezone
+from rich.console import Console
 
 from localplayer.core.paths import get_db_path
 from localplayer.core.models import VideoStatus, VideoRecord, TranscriptMatch
 
+console = Console()
 logger = logging.getLogger(__name__)
 
 class DatabaseManager:
@@ -87,7 +89,7 @@ class DatabaseManager:
     def upsert_video(self, video: VideoRecord) -> None:
         try:
             with self._get_connection() as conn:
-                logger.info("Sqlite3 | Upserting a video in the database")
+                logger.info("Database | Upserting a video in the database")
                 conn.execute("""
                   INSERT INTO videos (video_id, title, channel, duration_sec, source_url, status, file_path, thumbnail_path, subtitle_path, file_size_bytes, created_at)
                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -105,17 +107,17 @@ class DatabaseManager:
                 conn.commit()
 
         except sqlite3.OperationalError:
-            logger.exception("Failed to upsert video | video_id=%s", video.video_id)
+            logger.exception("Database | Failed to upsert video | video_id=%s", video.video_id)
             raise
 
         except Exception as e:
-            logger.exception("Failed to upsert video | video_id=%s", video.video_id)
+            logger.exception("Database | Failed to upsert video | video_id=%s", video.video_id)
             raise RuntimeError(f"An error occured while upserting the video in the database | ERROR={e}") from e
 
     def update_video(self, video_id:str, status: VideoStatus, file_path: str | None = None, thumbnail_path: str | None = None, subtitle_path: str | None = None, file_size_bytes: int = 0) -> None:
         try:
             with self._get_connection() as conn:
-                logger.info("Sqlite3 | Updating a video in the database")
+                logger.info("Database | Updating a video in the database")
                 conn.execute("""
                     UPDATE videos SET status = ?, file_path = COALESCE(?, file_path), thumbnail_path = COALESCE(?, thumbnail_path), subtitle_path = COALESCE(?,subtitle_path), file_size_bytes = COALESCE(?, file_size_bytes) WHERE video_id = ?
                 """, (status, file_path, thumbnail_path, subtitle_path, file_size_bytes, video_id))
@@ -123,17 +125,17 @@ class DatabaseManager:
                 conn.commit()
 
         except sqlite3.OperationalError:
-            logger.exception("Failed to update video | video_id=%s", video_id)
+            logger.exception("Database | Failed to update video | video_id=%s", video_id)
             raise
 
         except Exception as e:
-            logger.exception("Failed to update video | video_id=%s", video_id)
+            logger.exception("Database | Failed to update video | video_id=%s", video_id)
             raise RuntimeError(f"An error occured while updating the video in the database | ERROR={e}") from e
 
     def get_video(self, video_id: str) -> VideoRecord | None:
         try:
             with self._get_connection() as conn:
-                logger.info("Sqlite3 | Fetching a video from the database")
+                logger.info("Database | Fetching a video from the database")
                 cursor = conn.execute("""
                     SELECT * FROM videos WHERE video_id = ?;
                 """, (video_id,))
@@ -143,17 +145,17 @@ class DatabaseManager:
             return self._row_to_video(row) if row is not None else None
 
         except sqlite3.OperationalError:
-            logger.exception("Failed to fetch video | video_id=%s", video_id)
+            logger.exception("Database | Failed to fetch video | video_id=%s", video_id)
             raise
 
         except Exception as e:
-            logger.exception("Failed to fetch video | video_id=%s", video_id)
+            logger.exception("Database | Failed to fetch video | video_id=%s", video_id)
             raise RuntimeError(f"An error occured while fetching the video in the database | ERROR={e}") from e
 
     def list_videos(self, status: VideoStatus | None = None) -> list[VideoRecord]:
         try:
             if status is not None:
-                logger.info("Sqlite3 | Fetching all videos | FILTER=%s", status)
+                logger.info("Database | Fetching all videos | FILTER=%s", status)
                 with self._get_connection() as conn:
                     cursor = conn.execute("""
                         SELECT * FROM videos WHERE status = ? ORDER BY created_at DESC
@@ -163,7 +165,7 @@ class DatabaseManager:
 
                 return [self._row_to_video(row) for row in rows]
             else:
-                logger.info("Sqlite3 | Fetching all videos | FILTER=%s", None)
+                logger.info("Database | Fetching all videos | FILTER=%s", None)
                 with self._get_connection() as conn:
                     cursor = conn.execute("""
                         SELECT * FROM videos ORDER BY created_at DESC
@@ -174,11 +176,11 @@ class DatabaseManager:
                 return [self._row_to_video(row) for row in rows]
 
         except sqlite3.OperationalError:
-            logger.exception("Failed to fetch videos | status=%s", status.value if status else "all")
+            logger.exception("Database | Failed to fetch videos | status=%s", status.value if status else "all")
             raise
 
         except Exception as e:
-            logger.exception("Failed to fetch videos | status=%s", status.value if status else "all")
+            logger.exception("Database | Failed to fetch videos | status=%s", status.value if status else "all")
             raise RuntimeError(
                 f"An error occured while fetching the videos | FILTER={status if status is not None else None} | ERROR={e}"
             ) from e
@@ -186,7 +188,7 @@ class DatabaseManager:
     def update_playback(self, video_id: str, position_sec: int, is_completed: bool = False) -> None:
         try:
             with self._get_connection() as conn:
-                logger.info("Sqlite3 | Updating a video")
+                logger.info("Database | Updating a video")
                 conn.execute("""
                     UPDATE playback_state SET last_position_sec = ?, is_completed = ?, updated_at = ? WHERE video_id = ?
                 """, (position_sec, int(is_completed), datetime.now(timezone.utc).isoformat(), video_id))
@@ -194,37 +196,37 @@ class DatabaseManager:
                 conn.commit()
 
         except sqlite3.OperationalError:
-            logger.exception("Failed to update playback state | video_id=%s", video_id)
+            logger.exception("Database | Failed to update playback state | video_id=%s", video_id)
             raise
 
         except Exception as e:
-            logger.exception("Failed to update playback state | video_id=%s", video_id)
+            logger.exception("Database | Failed to update playback state | video_id=%s", video_id)
             raise RuntimeError(f"An error occured while updating a playback state | ERROR={e}") from e
 
     def index_transcript(self, video_id: str, cues: list[tuple[int, str]]) -> None:
         try:
             with self._get_connection() as conn:
-                logger.info("Sqlite3 | Searching the database for the video")
+                logger.info("Database | Searching the database for the video")
                 conn.execute("""
                     DELETE FROM transcript_fts WHERE video_id = ?
                 """, (video_id,))
-                logger.debug("Sqlite3 | Deleted old transcript to replace by fresh one")
+                logger.debug("Database | Deleted old transcript to replace by fresh one")
                 rows = [(video_id, start_sec, cue_text) for start_sec, cue_text in cues]
                 conn.executemany("INSERT INTO transcript_fts (video_id, start_sec, cue_text) VALUES (?, ?, ?)", rows)
 
                 conn.commit()
         
         except sqlite3.OperationalError:
-            logger.exception("Failed to index transcript | video_id=%s", video_id)
+            logger.exception("Database | Failed to index transcript | video_id=%s", video_id)
             raise
 
         except Exception as e:
             logger.exception("Failed to index transcript | video_id=%s", video_id)
-            raise RuntimeError(f"Sqlite3 | An error occured while indexing a transcript | ERROR={e}") from e
+            raise RuntimeError(f"Database | An error occured while indexing a transcript | ERROR={e}") from e
 
     def search_transcripts(self, query: str) -> list[TranscriptMatch]:
         if not query.strip():
-            logger.info("localplayer | Pass a valid query to search for video")
+            logger.info("Database | Pass a valid query to search for video")
             return []
 
         try:
@@ -245,9 +247,28 @@ class DatabaseManager:
                 return result
         
         except sqlite3.OperationalError:
-            logger.exception("Transcript search failed")
+            logger.exception("Database | Transcript search failed")
             raise
 
         except Exception as e:
-            logger.exception("Transcript search failed")
-            raise RuntimeError(f"localplayer | An error occured while searching for the query | ERROR={e}") from e
+            logger.exception("Database | Transcript search failed")
+            raise RuntimeError(f"Database | An error occured while searching for the query | ERROR={e}") from e
+
+    def delete_video(self, video_id: str) -> bool:
+        try:
+            with self._get_connection() as conn:
+                logger.info("Database | Deleting the video from the database | VIDEO_ID: %s", video_id)
+                conn.execute("DELETE FROM transcript_fts WHERE video_id = ?", (video_id,))
+                cursor = conn.execute("DELETE FROM videos WHERE video_id = ?", (video_id,))
+
+                deleted = cursor.rowcount > 0
+                conn.commit()
+                return deleted
+
+        except sqlite3.OperationalError:
+            logger.exception("Database | Failed to delete the video | VIDEO_ID: %s", video_id)
+            raise
+
+        except Exception as e:
+            logger.exception("Database | Could not delete video | ERROR: %s", e)
+            raise RuntimeError(f"Database | An error ocured while deleting the video | ERROR={e}") from e

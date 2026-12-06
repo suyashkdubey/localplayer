@@ -7,6 +7,9 @@ name = "localplayer"
 version = "0.1.0"
 description = "A local media library and player"
 requires-python = ">=3.10"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 
 dependencies = [
     "yt-dlp>=2026.11.23",
@@ -15,6 +18,11 @@ dependencies = [
     "textual>=8.2.8",
     "send2trash>=2.2.0"
 ]
+
+[project.urls]
+Homepage = "https://github.com/suyashkdubey/localplayer/tree/main/README.md"
+Repository = "https://github.com/suyashkdubey/localplayer"
+Issues = "https://github.com/suyashkdubey/issues"
 
 [project.scripts]
 localplayer = "localplayer.__main__:main"

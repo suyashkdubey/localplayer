@@ -3,11 +3,12 @@ import os
 import sys
 import math
 import time
+import typer
 import shutil
 import logging
 import subprocess
 import webbrowser
-import typer
+import send2trash
 from pathlib import Path
 from rich.console import Console
 from rich.text import Text
@@ -23,7 +24,7 @@ from rich.progress import (
 )
 
 from localplayer.core.database import DatabaseManager
-from localplayer.core.paths import ensure_user_config, get_logs_dir
+from localplayer.core.paths import ensure_user_config, get_logs_dir, get_downloads_path
 from localplayer.core.downloader import download_video
 from localplayer.core.logger import setup_logger
 from localplayer.core.models import VideoRecord, VideoStatus
@@ -73,6 +74,10 @@ def _get_db() -> DatabaseManager:
     return DatabaseManager()
 
 def _find_video(query: str, db: DatabaseManager) -> VideoRecord:
+    if not query:
+        logger.info("Pass a valid Video ID or Title in order to delete a video | PASSED_QUERY=%s", query)
+        console.print("[red on yellow]✗ Pass a value, empty values are not accepted.[/red on yellow]")
+        raise typer.Exit(code=1)
     try:
         result = resolve_video(query, db)
     except VideoNotFoundError as exc:
@@ -234,7 +239,7 @@ def add_video(
 
 @app.command(name="list")
 def list_videos(
-    status: VideoStatus | None = typer.Option(None, "--status", "-s", help="List down all the videos available in the vault")
+    status: VideoStatus | None = typer.Option(None, "--status", "-s", help="Filter videos by there status and list them")
 ) -> None:
     """List down all the downloaded videos available in your vault."""
     logger.info("Listing videos | status=%s", status.value if status else "all")
@@ -331,3 +336,53 @@ def play_video(
         player_name=player_name,
         subtitle_path=video.subtitle_path,
     )
+
+@app.command("delete")
+def delete_video(
+    title_or_id: str = typer.Argument(..., help="Video title or ID"),
+    force: bool = typer.Option(False, "--force", "-f", help="Delete the video without asking for confirmation")
+    ) -> None:
+    """Delete the video from your vault"""
+    db = _get_db()
+    video = _find_video(title_or_id, db)
+
+    console.print(f'''[bold white]Following are the details of the video to be deleted[/bold white]
+    
+    1)[bold red]Video Title:[/bold red] [bold yellow]{video.title}[/bold yellow]
+    2)[bold red]Video ID:[/bold red] [bold yellow]{video.video_id}[/bold yellow]
+    3)[bold red]Size of Media:[/bold red] [bold yellow]{video.file_size_bytes / (1024 * 1024):.1f} MB[/bold yellow]
+    
+    [red]Note: Deletion may take some time, so please [bold]'DO NOT'[/bold] terminate the process once started![/red]''', justify="left")
+
+    if not force:
+        confirmed = typer.confirm(
+        f"Delete '{video.title}' and all of its downloaded files?",
+        default=False
+        )
+
+    if confirmed:
+        try:
+            send2trash.send2trash(get_downloads_path() / video.video_id)
+        except FileNotFoundError:
+            pass
+        except Exception as e:
+            logger.exception("Unable to remove the files | Error:%s", e)
+            console.print("[red]Could not remove downloaded files[/red]")
+            raise typer.Exit(code=1)
+        else:
+            try:
+                deleted = db.delete_video(video.video_id)
+                if deleted:
+                    console.print(f"[green]Deleted: {video.title} ({video.video_id})[/green]")
+                else:
+                    console.print('''[red on yellow]Please enter a valid video_id[/red on yellow]
+                    [green]TIP:[/green][bold white]You can use [/bold white][bold]'localplayer list'[/bold] [bold white]command to list all the available videos, and then grab the video id of the video you want to delete[/bold white]''')
+            except Exception as exc:
+                logger.exception("Unable to delete respective database entry for requested video_id deletion | VIDEO_ID: %s", exc)
+                console.print('''[bold white]We successfully removed the files and folders but was[/bold white] [red]not able[/red] [bold white]to delete the entry in the database[/bold white]
+
+                [green]Your deleted files are safe in trash bin, please retrieve them from trash and rerun the deletion process.[/green]
+                ''')
+                raise
+    else:
+        console.print("Deletion Cancelled")

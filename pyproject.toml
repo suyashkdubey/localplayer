@@ -24,6 +24,11 @@ classifiers = [
     "Operating System :: OS Independent"
 ]
 
+[project.optional-dependencies]
+test = [
+    "pytest>=9.2.0"
+]
+
 [project.urls]
 Homepage = "https://github.com/suyashkdubey/localplayer/tree/main/README.md"
 Repository = "https://github.com/suyashkdubey/localplayer"

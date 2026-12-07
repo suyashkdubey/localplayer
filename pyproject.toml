@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.1.0"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -21,14 +21,13 @@ dependencies = [
 
 classifiers = [
     "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent"
 ]
 
 [project.urls]
 Homepage = "https://github.com/suyashkdubey/localplayer/tree/main/README.md"
 Repository = "https://github.com/suyashkdubey/localplayer"
-Issues = "https://github.com/suyashkdubey/issues"
+Issues = "https://github.com/suyashkdubey/localplayer/issues"
 
 [project.scripts]
 localplayer = "localplayer.__main__:main"

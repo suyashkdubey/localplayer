@@ -2,21 +2,40 @@ import sqlite3
 import logging
 from pathlib import Path
 from datetime import datetime, timezone
-from rich.console import Console
 
 from localplayer.core.paths import get_db_path
 from localplayer.core.models import VideoStatus, VideoRecord, TranscriptMatch
 
-console = Console()
 logger = logging.getLogger(__name__)
 
 class DatabaseManager:
+    """Manage video, playback, and transcript data in a SQLite database.
+
+    The manager initializes the database schema on construction and provides
+    operations to create or update video records, retrieve and list videos,
+    save playback progress, index and search transcript cues, and delete
+    videos. Connections enable foreign-key enforcement and use row objects
+    for query results.
+    """
+
     def __init__(self, db_path: Path | None = None) -> None:
+        """Create a manager for ``db_path`` and initialize its schema.
+
+        Args:
+            db_path: Optional SQLite database path. When omitted, the
+                application default path is used.
+        """
         self._foreign_key_turned_on = False
         self.db_path = db_path or get_db_path()
         self._init_db()
 
     def _get_connection(self) -> sqlite3.Connection:
+        """Open a SQLite connection with row access and foreign keys enabled.
+
+        Returns:
+            A configured SQLite connection. The caller is responsible for
+            closing it, typically by using it as a context manager.
+        """
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
 
@@ -28,6 +47,11 @@ class DatabaseManager:
         return conn
 
     def _init_db(self) -> None:
+        """Create required tables and the transcript full-text index if absent.
+
+        WAL journaling is enabled during initialization. Initialization errors
+        are logged and re-raised.
+        """
         logger.info("Sqlite3 | Initializing database | path=%s", self.db_path)
 
         try:
@@ -72,6 +96,14 @@ class DatabaseManager:
             raise
 
     def _row_to_video(self, row: sqlite3.Row) -> VideoRecord:
+        """Convert a row from the ``videos`` table into a ``VideoRecord``.
+
+        Args:
+            row: SQLite row containing all video record columns.
+
+        Returns:
+            The corresponding typed video record.
+        """
         return VideoRecord(
             video_id=row["video_id"],
             title=row["title"],
@@ -87,6 +119,17 @@ class DatabaseManager:
         )
 
     def upsert_video(self, video: VideoRecord) -> None:
+        """Insert a video or update its mutable metadata if it already exists.
+
+        Also creates an initial playback-state row when one does not exist.
+
+        Args:
+            video: Record to insert or update.
+
+        Raises:
+            sqlite3.OperationalError: If SQLite cannot execute the operation.
+            RuntimeError: If another error occurs while saving the record.
+        """
         try:
             with self._get_connection() as conn:
                 logger.info("Database | Upserting a video in the database")
@@ -115,6 +158,23 @@ class DatabaseManager:
             raise RuntimeError(f"An error occured while upserting the video in the database | ERROR={e}") from e
 
     def update_video(self, video_id:str, status: VideoStatus, file_path: str | None = None, thumbnail_path: str | None = None, subtitle_path: str | None = None, file_size_bytes: int = 0) -> None:
+        """Update a video's status and file metadata.
+
+        Optional paths retain their existing values when ``None`` is passed.
+        The file size is written as supplied.
+
+        Args:
+            video_id: ID of the video to update.
+            status: New processing or availability status.
+            file_path: Optional path to the video file.
+            thumbnail_path: Optional path to its thumbnail.
+            subtitle_path: Optional path to its subtitles.
+            file_size_bytes: File size value to store (defaults to zero).
+
+        Raises:
+            sqlite3.OperationalError: If SQLite cannot execute the operation.
+            RuntimeError: If another error occurs while updating the record.
+        """
         try:
             with self._get_connection() as conn:
                 logger.info("Database | Updating a video in the database")
@@ -133,6 +193,18 @@ class DatabaseManager:
             raise RuntimeError(f"An error occured while updating the video in the database | ERROR={e}") from e
 
     def get_video(self, video_id: str) -> VideoRecord | None:
+        """Fetch one video by ID.
+
+        Args:
+            video_id: ID of the video to retrieve.
+
+        Returns:
+            The matching record, or ``None`` if no video has that ID.
+
+        Raises:
+            sqlite3.OperationalError: If SQLite cannot execute the query.
+            RuntimeError: If another error occurs while retrieving the record.
+        """
         try:
             with self._get_connection() as conn:
                 logger.info("Database | Fetching a video from the database")
@@ -153,6 +225,18 @@ class DatabaseManager:
             raise RuntimeError(f"An error occured while fetching the video in the database | ERROR={e}") from e
 
     def list_videos(self, status: VideoStatus | None = None) -> list[VideoRecord]:
+        """Return videos ordered from newest to oldest creation time.
+
+        Args:
+            status: Optional status used to filter the results.
+
+        Returns:
+            Matching video records, or all records when no status is given.
+
+        Raises:
+            sqlite3.OperationalError: If SQLite cannot execute the query.
+            RuntimeError: If another error occurs while retrieving records.
+        """
         try:
             if status is not None:
                 logger.info("Database | Fetching all videos | FILTER=%s", status)
@@ -186,6 +270,17 @@ class DatabaseManager:
             ) from e
 
     def update_playback(self, video_id: str, position_sec: int, is_completed: bool = False) -> None:
+        """Save playback position, completion state, and update timestamp.
+
+        Args:
+            video_id: ID of the video whose playback state to update.
+            position_sec: Current playback position in seconds.
+            is_completed: Whether playback is marked complete.
+
+        Raises:
+            sqlite3.OperationalError: If SQLite cannot execute the update.
+            RuntimeError: If another error occurs while saving playback state.
+        """
         try:
             with self._get_connection() as conn:
                 logger.info("Database | Updating a video")
@@ -204,6 +299,16 @@ class DatabaseManager:
             raise RuntimeError(f"An error occured while updating a playback state | ERROR={e}") from e
 
     def index_transcript(self, video_id: str, cues: list[tuple[int, str]]) -> None:
+        """Replace a video's indexed transcript cues.
+
+        Args:
+            video_id: ID associated with the transcript.
+            cues: Sequence of ``(start_seconds, cue_text)`` pairs to index.
+
+        Raises:
+            sqlite3.OperationalError: If SQLite cannot execute the operation.
+            RuntimeError: If another error occurs while indexing the cues.
+        """
         try:
             with self._get_connection() as conn:
                 logger.info("Database | Searching the database for the video")
@@ -225,6 +330,18 @@ class DatabaseManager:
             raise RuntimeError(f"Database | An error occured while indexing a transcript | ERROR={e}") from e
 
     def search_transcripts(self, query: str) -> list[TranscriptMatch]:
+        """Search transcript text using SQLite FTS5 query syntax.
+
+        Args:
+            query: Full-text search expression. Blank input returns no matches.
+
+        Returns:
+            Up to 50 matching transcript cues with their video titles.
+
+        Raises:
+            sqlite3.OperationalError: If SQLite cannot execute the search.
+            RuntimeError: If another error occurs while building the results.
+        """
         if not query.strip():
             logger.info("Database | Pass a valid query to search for video")
             return []
@@ -255,6 +372,20 @@ class DatabaseManager:
             raise RuntimeError(f"Database | An error occured while searching for the query | ERROR={e}") from e
 
     def delete_video(self, video_id: str) -> bool:
+        """Delete a video and its indexed transcript cues.
+
+        Playback state is removed through the table's cascading foreign key.
+
+        Args:
+            video_id: ID of the video to delete.
+
+        Returns:
+            ``True`` if a video row was deleted, otherwise ``False``.
+
+        Raises:
+            sqlite3.OperationalError: If SQLite cannot execute the deletion.
+            RuntimeError: If another error occurs while deleting the video.
+        """
         try:
             with self._get_connection() as conn:
                 logger.info("Database | Deleting the video from the database | VIDEO_ID: %s", video_id)

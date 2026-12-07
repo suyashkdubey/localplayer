@@ -15,7 +15,9 @@ from textual.app import App, ComposeResult
 from textual.widgets import MarkdownViewer, Footer, Markdown
 from rich.console import Console
 from rich.text import Text
+from rich.rule import Rule
 from rich.table import Table
+from rich.panel import Panel
 from rich.progress import (
     BarColumn,
     Progress,
@@ -33,6 +35,7 @@ from localplayer.core.logger import setup_logger
 from localplayer.core.models import VideoRecord, VideoStatus
 from localplayer.core.exceptions import VideoNotFoundError
 from localplayer.core.resolver import resolve_video
+from localplayer.core.updater import check_for_update
 
 # ----- Main Code ----- #
 app = typer.Typer(
@@ -69,6 +72,16 @@ class SilverWaveColumn(ProgressColumn):
             styled_text.append(char, style=f"{weight}rgb({r},{g},{b})")
 
         return styled_text
+
+def on_command_finish(*args, **kwargs) -> None:
+    """Runs automatically after any command completes successfully."""
+    console.print()
+    console.print(
+        Rule(
+            title="[dim]Developed by[/dim] [bold rgb(210,215,225)]Suyash Kumar Dubey[/bold rgb(210,215,225)]",
+            style="rgb(100,105,115)",
+        )
+    )
 
 # ----- Helper functions ----- #
 def _get_db() -> DatabaseManager:
@@ -197,12 +210,28 @@ def _launch_player(
         webbrowser.open(Path(file_path).resolve().as_uri())
 
 # ----- Typer commands ----- #
-@app.callback()
+@app.callback(result_callback=on_command_finish)
 def main_callback(
+    ctx: typer.Context,
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show detailed logs"),
 ) -> None:
     setup_logger(console_logger_verbose=verbose, file_logger_verbose=True)
     logger.info("LocalPlayer CLI started")
+
+    has_update, current, latest = check_for_update()
+    ctx.obj = {
+        "has_update": has_update,
+        "current": current,
+        "latest": latest,
+    }
+
+    if has_update and ctx.invoked_subcommand != "update":
+        console.print(Panel(
+            f"[bold yellow]Update available![/bold yellow] ({current} -> [bold green]{latest}[/bold green])\n"
+            f"Run [bold cyan]localplayer update[/bold cyan] to update",
+            border_style="yellow",
+            expand=False
+        ))
 
 @app.command(name="add")
 def add_video(
@@ -357,6 +386,7 @@ def delete_video(
     
     [red]Note: Deletion may take some time, so please [bold]'DO NOT'[/bold] terminate the process once started![/red]''', justify="left")
 
+    confirmed = True
     if not force:
         confirmed = typer.confirm(
         f"Delete '{video.title}' and all of its downloaded files?",
@@ -372,23 +402,23 @@ def delete_video(
             logger.exception("Unable to remove the files | Error:%s", e)
             console.print("[red]Could not remove downloaded files[/red]")
             raise typer.Exit(code=1)
-        else:
-            try:
-                deleted = db.delete_video(video.video_id)
-                if deleted:
-                    console.print(f"[green]Deleted: {video.title} ({video.video_id})[/green]")
-                else:
-                    console.print('''[red on yellow]Please enter a valid video_id[/red on yellow]
-                    [green]TIP:[/green][bold white]You can use [/bold white][bold]'localplayer list'[/bold] [bold white]command to list all the available videos, and then grab the video id of the video you want to delete[/bold white]''')
-            except Exception as exc:
-                logger.exception("Unable to delete respective database entry for requested video_id deletion | VIDEO_ID: %s", exc)
-                console.print('''[bold white]We successfully removed the files and folders but was[/bold white] [red]not able[/red] [bold white]to delete the entry in the database[/bold white]
+        
+        try:
+            deleted = db.delete_video(video.video_id)
+            if deleted:
+                console.print(f"[green]Deleted: {video.title} ({video.video_id})[/green]")
+            else:
+                console.print('''[red on yellow]Please enter a valid video_id[/red on yellow]
+                [green]TIP:[/green][bold white]You can use [/bold white][bold]'localplayer list'[/bold] [bold white]command to list all the available videos, and then grab the video id of the video you want to delete[/bold white]''')
+        except Exception as exc:
+            logger.exception("Unable to delete respective database entry for requested video_id deletion | VIDEO_ID: %s", exc)
+            console.print('''[bold white]We successfully removed the files and folders but was[/bold white] [red]not able[/red] [bold white]to delete the entry in the database[/bold white]
 
-                [green]Your deleted files are safe in trash bin, please retrieve them from trash and rerun the deletion process.[/green]
-                ''')
-                raise
+            [green]Your deleted files are safe in trash bin, please retrieve them from trash and rerun the deletion process.[/green]
+            ''')
+            raise
     else:
-        console.print("Deletion Cancelled")
+        console.print(f"[bold white]Deletion Cancelled[/bold white]")
 
 @app.command(name="guide")
 def render_troubleshooting() -> None:
@@ -427,3 +457,42 @@ def render_troubleshooting() -> None:
             viewer.show_table_of_contents = not viewer.show_table_of_contents
 
     TroubleshootingApp().run()
+
+@app.command(name="update")
+def update_application(ctx: typer.Context) -> None:
+    """Update the `localplayer` application to the latest version"""
+    if not ctx.obj["has_update"]:
+        console.print(f"[green]✓ No update available! Localplayer is up to date (v{ctx.obj['current']})[/green]")
+        raise typer.Exit()
+
+    latest = ctx.obj["latest"]
+    current = ctx.obj["current"]
+
+    with Progress(
+        SpinnerColumn(style="rgb(200,205,215)"),
+        SilverWaveColumn(),
+        refresh_per_second=25,
+        transient=True,
+    ) as progress:
+        task_id = progress.add_task(f"Preparing update ({current} → {latest})...", total=None)
+
+        progress.update(task_id, description=f"Downloading and installing LocalPlayer v{latest}...")
+        result = subprocess.run(
+            [sys.executable, "-m", "pip", "install", "--upgrade", "localplayer"],
+            capture_output=True,
+            text=True,
+        )
+
+        if result.returncode == 0:
+            progress.update(task_id, description="Verifying installation...")
+            time.sleep(1.5)
+
+    if result.returncode == 0:
+        console.print(f"[bold green]✓ Successfully updated LocalPlayer to v{latest}![/bold green]")
+    else:
+        logger.error("Self-update failed: %s", result.stderr)
+        console.print(
+            "[red]✗ Update failed.[/red] Try running manually:\n"
+            f"[bold cyan]{sys.executable} -m pip install --upgrade localplayer[/bold cyan]"
+        )
+        raise typer.Exit(code=1)

@@ -15,6 +15,32 @@ Download media, preserve the experience, resume playback, and search every spoke
 
 ---
 
+## Table of Contents
+
+- [Why LocalPlayer?](#why-localplayer)
+- [The Vault, at a Glance](#the-vault-at-a-glance)
+- [How It Works](#how-it-works)
+- [Installation](#installation)
+  - [Requirements](#requirements)
+  - [Install from Official Python Repository](#install-from-official-python-repository)
+  - [Install from GitHub](#install-from-github)
+  - [Development installation](#development-installation)
+- [Quick Start](#quick-start)
+- [Command Reference](#command-reference)
+- [Search Offline. Jump to the Exact Moment.](#search-offline-jump-to-the-exact-moment)
+- [Your Data Lives Locally](#your-data-lives-locally)
+  - [Local by design](#local-by-design)
+- [Playback](#playback)
+  - [Player selection](#player-selection)
+- [Deletion and Privacy](#deletion-and-privacy)
+- [Troubleshooting](#troubleshooting)
+- [Current Limitations](#current-limitations)
+- [Project Roadmap](#project-roadmap)
+- [Built With](#built-with)
+- [Contributing](#contributing)
+- [Support](#support)
+- [Project Links](#project-links)
+
 ## Why LocalPlayer?
 
 Streaming platforms make content easy to find, but not easy to keep. Videos disappear, connections fail, and finding one sentence across a long library means rewatching or scrubbing through timelines.
@@ -82,6 +108,13 @@ queued → downloading → ready
 - Python **3.10 or newer**
 - Internet access for downloads
 - `mpv`, `VLC`, or another OS-supported media player *(optional)*
+
+## Install from Official Python Repository
+```bash
+pip install localplayer
+```
+
+After installation, run `localplayer --help` to know all the available commands
 
 ### Install from GitHub
 

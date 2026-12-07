@@ -19,6 +19,12 @@ dependencies = [
     "send2trash>=2.2.0"
 ]
 
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent"
+]
+
 [project.urls]
 Homepage = "https://github.com/suyashkdubey/localplayer/tree/main/README.md"
 Repository = "https://github.com/suyashkdubey/localplayer"
